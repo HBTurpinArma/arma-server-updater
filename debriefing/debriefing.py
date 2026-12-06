@@ -21,6 +21,7 @@ SQUAD_COLORS = {
     "delta": (0, 0, 255, 150),
     "platoon": (151, 151, 151, 150),
     "support": (255, 255, 0, 150),
+    "cavalry": (149, 187, 189, 150),
     "recon": (246, 133, 176, 150),
 }
 
@@ -303,7 +304,7 @@ def get_medal_data(file_path=None):
         ("War Criminal", "combat", "killsCivilian", "civilian kills", 1),
         ("Human Colander", "medical", "totalBloodLoss", "ml of blood lost", 8000),
         ("Bomb Disposal", "combat", "explosivesDefused", "explosives defused", 3),
-        ("Demolition", "combat", "explosivesPlaced", "explosives placed", 3),
+        ("Demoman", "combat", "explosivesPlaced", "explosives placed", 3),
         ("Bob The Builder", "other", "fortificationsBuilt", "fortifications built", 6),
         ("Grenadier", "combat", "grenadesThrown", "grenades thrown", 5),
     )
@@ -313,7 +314,12 @@ def get_medal_data(file_path=None):
     for medal_name, category, key, description, minimum in awards:
         if not players:
             break
-        eligible_players = players
+        
+        eligible_players = [
+            player for player in players
+            if not player["groupName"] or get_squad_display(player["groupName"])[0].casefold() != "zeus"
+        ]
+    
         if medal_name == "Long Shot":
             eligible_players = [
                 player for player in players
