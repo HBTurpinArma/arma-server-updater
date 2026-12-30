@@ -146,6 +146,10 @@ def get_json_kill_data(file_path):
         name = meta.get("playerName") or player_id
         if "headlessclient" in str(name).lower():
             continue
+        if "hc" in str(name).lower():
+            continue
+        if "_mission" in str(name).lower():
+            continue
 
         infantry = int(combat.get("killsInfantry", 0) or 0)
         soft = int(combat.get("killsSoft", 0) or 0)
@@ -228,7 +232,7 @@ def get_kill_data(file_path=None):
 
     return kill_data
 
-def get_medal_data(file_path=None):
+def get_medal_data(file_path=None, max_medals=MAX_DEBRIEF_MEDALS):
     """Calculate in-game and debrief-only medals from the TAW stats export."""
     if file_path is None:
         input_dir = os.path.join(SCRIPT_DIR, "input")
@@ -293,7 +297,7 @@ def get_medal_data(file_path=None):
         ("Frequent Flyer", "medical", "unconsciousCount", "times unconscious", 5),
         ("Mummy Impression", "medical", "medicalBandagesRecieved", "bandages received", 30),
         ("Trauma Queen/King", "medical_actions", None, "medical actions", 50),
-        ("Long Shot", "combat", "killsLongest", "meters for longest kill", 300),
+        # ("Long Shot", "combat", "killsLongest", "meters for longest kill", 300),
         ("Drone Hunter", "combat", "killsDrones", "drone kills", 3),
         ("Tank Buster", "combat", "killsArmored", "armored kills", 3),
         ("Bullet Magnet", "medical", "woundsReceived", "wounds received", 30),
@@ -350,12 +354,17 @@ def get_medal_data(file_path=None):
 
     candidates.sort(key=lambda candidate: candidate[0], reverse=True)
     return {
-        name: medal for _, name, medal in candidates[:MAX_DEBRIEF_MEDALS]
+        name: medal for _, name, medal in candidates[:max_medals]
     }
 
 
-def create_image_summary(file_path=None, output_path=None):
-    img = Image.open(resource_path("resources/templates/debriefing_template_medals.png")).convert("RGBA")
+def create_image_summary(file_path=None, output_path=None, event=False):
+    template_name = (
+        "resources/templates/debriefing_template_long.png"
+        if event
+        else "resources/templates/debriefing_template_medals.png"
+    )
+    img = Image.open(resource_path(template_name)).convert("RGBA")
 
     # Setup fonts
     medium_title_font = ImageFont.truetype(resource_path("resources/fonts/Purista-Medium.ttf"), 16)
@@ -376,6 +385,15 @@ def create_image_summary(file_path=None, output_path=None):
     img_draw.text((img.width - 864, 102), "", fill=(255, 255, 255), font=mission_name_font, anchor="mm")
     # Setup medal titles
     img_draw.text((864, 102), "", fill=(255, 255, 255), font=mission_name_font, anchor="mm")
+    if event:
+        img_draw.rectangle((575, 121, 705, 145), fill=(22, 22, 22, 255))
+        img_draw.text(
+            (640, 132),
+            "Civilians Killed",
+            fill=(255, 255, 255),
+            font=medium_body_font,
+            anchor="mm",
+        )
 
     #####################################
 
@@ -399,17 +417,21 @@ def create_image_summary(file_path=None, output_path=None):
     player_spacing = 62
     player_stat_x = 420
     squad_name_x = 207
-    player_name_x = 270
-    player_name_width = 140
+    position_x = 212
+    player_name_x = 238 if event else 270
+    player_name_width = 172 if event else 140
     squad_name_width = 57
+    if event:
+        img_kills_draw.text((position_x, 170), "#", fill=(255, 255, 255), font=medium_title_font, anchor="mm")
     img_kills_draw.text((player_name_x, 170), "Name", fill=(255, 255, 255), font=medium_title_font, anchor="lm")
     leaderboard_titles = ("Infantry", "Light", "Armor", "Air", "Drones", "Deaths")
     for index, title in enumerate(leaderboard_titles):
         img_kills_draw.text((player_stat_x + (player_spacing * index), 170), title, fill=(255, 255, 255), font=medium_title_font, anchor="mm")
 
     # List each player's stats
+    max_players = 69 if event else 14
     for index, pdata in enumerate(kill_data.values()):
-        if index >= 14:
+        if index >= max_players:
             break
         y_position = 193 + index * 20
         values = (
@@ -420,9 +442,16 @@ def create_image_summary(file_path=None, output_path=None):
             pdata["killsDrones"],
             pdata["deaths"],
         )
+        if index % 2 == 0:
+            draw_blurred_rectangle(img_kills, (200 + 1, y_position - 9, 200 + 560 - 2, y_position + 10), fill=(220, 220, 220, 10), outline=(0, 0, 0, 40), outline_width=1, blur_radius=0.6)
+
+        draw_blurred_rectangle(img_kills, (200 + 1, y_position - 10, 200 + 560 - 2, y_position - 9), fill=(250, 250, 250, 10), outline=(0, 0, 0, 0), outline_width=0, blur_radius=0)
+
         player_name = truncate_text(display_player_name(pdata["name"]), medium_body_font, player_name_width)
+        if event:
+            img_kills_draw.text((position_x, y_position), str(index + 1), fill=(60, 60, 60, 120), font=medium_body_font, anchor="mm")
         img_kills_draw.text((player_name_x, y_position), player_name, fill=(255, 255, 255), font=medium_body_font, anchor="lm")
-        if pdata.get("groupName"):
+        if not event and pdata.get("groupName"):
             squad_name, squad_color = get_squad_display(pdata["groupName"])
             squad_label = truncate_text(squad_name, squad_font, squad_name_width - 12)
             badge_right = squad_name_x + 10 + int(squad_font.getlength(squad_label)) + 2
@@ -450,11 +479,13 @@ def create_image_summary(file_path=None, output_path=None):
     #####################################
 
     # Custom medals
-    medal_data = get_medal_data(file_path)
-    card_height = 72
-    row_step = card_height + 4
-    template_rows = 5
-    rows_per_column = max(template_rows, (len(medal_data) + 1) // 2)
+    medal_limit = 20 if event else MAX_DEBRIEF_MEDALS
+    medal_data = get_medal_data(file_path, max_medals=medal_limit)
+    card_height = 70 if event else 72
+    row_step = card_height + (2 if event else 4)
+    template_rows = 20 if event else 5
+    medal_rows = len(medal_data) if event else (len(medal_data) + 1) // 2
+    rows_per_column = max(template_rows, medal_rows)
     if rows_per_column > template_rows:
         extra_height = (rows_per_column - template_rows) * row_step
         canvas = Image.new("RGBA", (img.width, img.height + extra_height), (10, 10, 10, 255))
@@ -479,7 +510,8 @@ def create_image_summary(file_path=None, output_path=None):
 
     for index, medal in enumerate(medal_data.values()):
         column, row = divmod(index, rows_per_column)
-        draw_medal_container(img_medals, medal=medal, position=((7, 775)[column], 113 + row * row_step))
+        medal_x = 7 if event else (7, 775)[column]
+        draw_medal_container(img_medals, medal=medal, position=(medal_x, 113 + row * row_step))
 
     # Composite the kills and medals onto the main image
     img = Image.alpha_composite(img, img_medals)
@@ -499,6 +531,12 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description="Generate an Arma debriefing leaderboard image")
     parser.add_argument("--input", dest="input_path", help="TAW JSON or legacy debriefing log")
     parser.add_argument("--output", dest="output_path", help="PNG output path")
+    parser.add_argument(
+        "-event",
+        "--event",
+        action="store_true",
+        help="use the long event layout with 69 players and up to 20 medals on the left",
+    )
     args = parser.parse_args()
 
     input_path = args.input_path
@@ -512,4 +550,4 @@ if __name__ == "__main__":
             parser.error(f"No JSON files found in {input_dir}")
         input_path = os.path.join(input_dir, json_file)
 
-    create_image_summary(input_path, args.output_path)
+    create_image_summary(input_path, args.output_path, event=args.event)
